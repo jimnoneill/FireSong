@@ -163,6 +163,23 @@ impl PlexSource {
             .ok_or_else(|| NightingaleError::Other(format!("Plex item {item_id} not found")))
     }
 
+    /// The song's original on a locally mounted copy of the server's media folder, if configured and present.
+    fn local_original(&self, item_id: &str, part_key: &str) -> Option<PathBuf> {
+        let (from, to) = plex_path_map()?;
+        let item = self.fetch_item(item_id).ok()?;
+        let parts: Vec<&PlexPart> = item
+            .media
+            .iter()
+            .flat_map(|media| media.parts.iter())
+            .collect();
+        let part = parts
+            .iter()
+            .find(|part| part.key == part_key)
+            .or_else(|| parts.first())?;
+        let local = map_server_path(part.file.as_deref()?, &from, &to)?;
+        local.is_file().then_some(local)
+    }
+
     fn build_song(
         &self,
         item: &PlexMetadata,
@@ -491,6 +508,20 @@ impl MediaSource for PlexSource {
             ));
         }
         let destination = source_cache_path(cache, &song.file_hash, container.as_deref());
+        // Read the original straight from the library share when the server's media folder is mounted here
+        // (FIRESONG_PLEX_PATH_MAP="/data=/mnt/storage/media"): one small metadata request instead of
+        // streaming the whole file through Plex, which competes with people watching.
+        if let Some(local) = self.local_original(item_id, part_key) {
+            match copy_into_cache(&local, &destination) {
+                Ok(path) => {
+                    info!("[plex] Copied source for {item_id} from the library share");
+                    return Ok(path);
+                }
+                Err(error) => warn!(
+                    "[plex] Library share copy failed for {item_id} ({error}); downloading from Plex"
+                ),
+            }
+        }
         info!("[plex] Downloading source for {item_id}");
         self.download_client
             .download_to_file("download source", part_key, &destination)
@@ -511,6 +542,43 @@ impl MediaSource for PlexSource {
             .open_stream("stream video", part_key, range)
             .map(Some)
     }
+}
+
+/// FIRESONG_PLEX_PATH_MAP="<server prefix>=<local prefix>", e.g. "/data=/mnt/storage/media".
+fn plex_path_map() -> Option<(String, String)> {
+    let raw = std::env::var("FIRESONG_PLEX_PATH_MAP").ok()?;
+    let (from, to) = raw.split_once('=')?;
+    let (from, to) = (
+        from.trim().trim_end_matches('/'),
+        to.trim().trim_end_matches('/'),
+    );
+    (!from.is_empty() && !to.is_empty()).then(|| (from.to_owned(), to.to_owned()))
+}
+
+/// Maps a Plex server path onto the local mount. Refuses anything outside `from` or with `..`.
+fn map_server_path(file: &str, from: &str, to: &str) -> Option<PathBuf> {
+    let rest = file.strip_prefix(from)?.strip_prefix('/')?;
+    let rel = std::path::Path::new(rest);
+    if rel
+        .components()
+        .any(|c| !matches!(c, std::path::Component::Normal(_)))
+    {
+        return None;
+    }
+    Some(std::path::Path::new(to).join(rel))
+}
+
+fn copy_into_cache(
+    local: &std::path::Path,
+    dest: &std::path::Path,
+) -> Result<PathBuf, NightingaleError> {
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let temporary = dest.with_extension("part");
+    std::fs::copy(local, &temporary)?;
+    std::fs::rename(&temporary, dest)?;
+    Ok(dest.to_path_buf())
 }
 
 fn source_cache_path(cache: &CacheDir, file_hash: &str, container: Option<&str>) -> PathBuf {
@@ -1071,4 +1139,51 @@ struct PlexPart {
     key: String,
     #[serde(default)]
     container: Option<String>,
+    /// The file's path on the Plex server (e.g. /data/music/...), used to read it over a shared mount.
+    #[serde(default)]
+    file: Option<String>,
+}
+
+#[cfg(test)]
+mod path_map_tests {
+    use super::map_server_path;
+    use std::path::PathBuf;
+
+    #[test]
+    fn maps_server_paths_onto_the_local_mount() {
+        assert_eq!(
+            map_server_path(
+                "/data/music/Artist/Album/01 Song.mp3",
+                "/data",
+                "/mnt/storage/media"
+            ),
+            Some(PathBuf::from(
+                "/mnt/storage/media/music/Artist/Album/01 Song.mp3"
+            ))
+        );
+    }
+
+    #[test]
+    fn refuses_paths_outside_the_prefix_or_with_parent_dirs() {
+        assert_eq!(
+            map_server_path("/other/music/a.mp3", "/data", "/mnt/storage/media"),
+            None
+        );
+        assert_eq!(
+            map_server_path("/database/a.mp3", "/data", "/mnt/storage/media"),
+            None
+        );
+        assert_eq!(
+            map_server_path(
+                "/data/music/../../etc/passwd",
+                "/data",
+                "/mnt/storage/media"
+            ),
+            None
+        );
+        assert_eq!(
+            map_server_path("/data", "/data", "/mnt/storage/media"),
+            None
+        );
+    }
 }

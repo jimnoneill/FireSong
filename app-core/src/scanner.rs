@@ -71,6 +71,10 @@ impl SongsStore {
 /// Trigger a scan using whatever `LibrarySource` is currently configured.
 /// Returns immediately; the scan runs on a background thread.
 pub fn start_scan() {
+    if crate::playback_only() {
+        warn!("[scanner] playback-only mode: ignoring scan request");
+        return;
+    }
     let scan_generation = library_db::bump_scan_generation();
 
     let source = match active_source_from_config(&AppConfig::load()) {

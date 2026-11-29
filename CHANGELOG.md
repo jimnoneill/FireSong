@@ -26,12 +26,12 @@ below.
 
 - The TV and phone screens now show FireSong's name, logo, icons and mascot, with a note that FireSong is built on Nightingale. The mascot reacts to every noraebang score on the TV and on your phone, greets you on the phone mic page in your slot's colour, and a FireSong stage replaces the black screen when no background clip can play. The update menu, which offered Nightingale's releases, is gone.
 - Scanning a party QR code opens the phone page, and guests can no longer change the queue or playback through the old queue page.
-- Song analysis waits while the GPU is reserved or short of memory.
+- Song analysis waits while the GPU is reserved or short of memory. Operators can also hold preparation and play only songs that are ready, to protect other streams.
 - A song a guest reserved before it was ready now gets prepared ahead of background preparation.
 - If a phone can't reach the TV, it says to join the home Wi-Fi instead of spinning.
 - The TV has its own song book for the remote: press OK on "Pick a song" in the party lobby, browse or search the songs that are ready in big rows, and OK adds one to the queue. It replaces the desktop library, whose small controls and analysis tools the remote could not use.
 - The party lobby always highlights the button the remote is on.
-- Songs on the self-hosted web app (and the TV) stream instead of loading whole first, so they start in about half a second and long nights no longer pile up memory.
+- Songs on the self-hosted web app (and the TV) stream instead of loading whole first. The backing track gets a head start before scoring loads, leaving fewer competing downloads on the TV. A stalled track now reports a retry instead of waiting indefinitely.
 - The pause box opens on Continue, so OK on a remote resumes the song instead of ending it, and on the TV it is big enough to read from the couch.
 - While a song plays, the TV shows a hint for the remote in place of keyboard shortcuts and analysis notes.
 - Party QR codes work whenever FireSong is on the TV: the self-hosted server opens the guests' door by itself, and closes it again 20 minutes after you leave the app.

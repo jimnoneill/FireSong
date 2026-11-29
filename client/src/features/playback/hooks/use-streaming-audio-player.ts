@@ -25,6 +25,7 @@ const SCORING_SAMPLE_RATE = 24_000;
 /** The guide vocal follows the instrumental when they drift further apart, seconds. */
 const GUIDE_DRIFT_SEC = 0.08;
 const NOTIFY_INTERVAL_MS = 33;
+const START_TIMEOUT_MS = 15_000;
 
 type InitialVolumes = { guide: number; master: number };
 
@@ -86,19 +87,39 @@ const mediaError = (element: HTMLAudioElement): Error => {
 };
 
 /** Resolves once the element can play on without stalling right away. */
-const canPlay = (element: HTMLAudioElement): Promise<void> =>
+const canPlay = (element: HTMLAudioElement, signal: AbortSignal): Promise<void> =>
   new Promise((resolve, reject) => {
+    if (element.error !== null) {
+      reject(mediaError(element));
+      return;
+    }
     if (element.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) {
       resolve();
       return;
     }
-    element.addEventListener('canplay', () => resolve(), { once: true });
-    element.addEventListener('error', () => reject(mediaError(element)), { once: true });
+    const ready = () => finish();
+    const failed = () => finish(mediaError(element));
+    const aborted = () => finish(new DOMException('Aborted', 'AbortError'));
+    const timer = window.setTimeout(
+      () => finish(new Error(t('playback.audio.startTimeout'))),
+      START_TIMEOUT_MS,
+    );
+    function finish(error?: Error) {
+      window.clearTimeout(timer);
+      element.removeEventListener('canplay', ready);
+      element.removeEventListener('error', failed);
+      signal.removeEventListener('abort', aborted);
+      if (error === undefined) resolve();
+      else reject(error);
+    }
+    element.addEventListener('canplay', ready);
+    element.addEventListener('error', failed);
+    signal.addEventListener('abort', aborted, { once: true });
   });
 
 /** A mono copy of `url` at the scoring rate; scoring reads one channel. */
-const decodeScoringReference = async (url: string): Promise<AudioBuffer> => {
-  const response = await fetch(url);
+const decodeScoringReference = async (url: string, signal: AbortSignal): Promise<AudioBuffer> => {
+  const response = await fetch(url, { signal });
   if (!response.ok) {
     throw new Error(t('playback.audio.vocalsFetchError', { status: response.status }));
   }
@@ -176,6 +197,10 @@ export function useStreamingAudioPlayer(
       return undefined;
     }
     let cancelled = false;
+    const controller = new AbortController();
+    setScoring(null);
+    setIsReady(false);
+    setError(null);
     const isCancelled = () => cancelled;
     let frame = 0;
     let lastNotify = 0;
@@ -198,20 +223,9 @@ export function useStreamingAudioPlayer(
       stemsRef.current = stems;
       stems.instrumental.addEventListener('ended', onEnded);
       setGuideAvailable(paths.vocals !== null);
-      decodeScoringReference(paths.vocals ?? paths.instrumental)
-        .then((buffer) => {
-          flight('scoring-ready', { hash: fileHash, ms: elapsedMs() });
-          if (!isCancelled()) {
-            setScoring(buffer);
-          }
-          return undefined;
-        })
-        .catch((cause: unknown) => {
-          flight('scoring-error', { hash: fileHash, message: errorText(cause) });
-        });
       await Promise.all([
-        canPlay(stems.instrumental),
-        stems.vocals === null ? undefined : canPlay(stems.vocals),
+        canPlay(stems.instrumental, controller.signal),
+        stems.vocals === null ? undefined : canPlay(stems.vocals, controller.signal),
       ]);
       if (isCancelled()) {
         return;
@@ -219,11 +233,26 @@ export function useStreamingAudioPlayer(
       setDuration(stems.instrumental.duration);
       setIsReady(true);
       flight('song-ready', { hash: fileHash, ms: elapsedMs(), streaming: true });
+      decodeScoringReference(paths.vocals ?? paths.instrumental, controller.signal)
+        .then((buffer) => {
+          if (!isCancelled()) {
+            flight('scoring-ready', { hash: fileHash, ms: elapsedMs() });
+            setScoring(buffer);
+          }
+          return undefined;
+        })
+        .catch((cause: unknown) => {
+          if (!isCancelled())
+            flight('scoring-error', { hash: fileHash, message: errorText(cause) });
+        });
     };
 
     load().catch((cause: unknown) => {
-      flight('song-error', { hash: fileHash, ms: elapsedMs(), message: errorText(cause) });
       if (!isCancelled()) {
+        controller.abort();
+        stemsRef.current?.release();
+        stemsRef.current = null;
+        flight('song-error', { hash: fileHash, ms: elapsedMs(), message: errorText(cause) });
         setError(t('playback.audio.loadError', { error: errorText(cause) }));
       }
     });
@@ -250,6 +279,7 @@ export function useStreamingAudioPlayer(
 
     return () => {
       cancelled = true;
+      controller.abort();
       cancelAnimationFrame(frame);
       removeSampler();
       flight('song-unload', {

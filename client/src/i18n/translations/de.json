@@ -510,6 +510,7 @@
   "playback.actions.exitToMenu": "Zum Menü",
   "playback.audio.instrumentalFetchError": "Instrumental konnte nicht geladen werden: {{status}}",
   "playback.audio.loadError": "Audio konnte nicht geladen werden: {{error}}",
+  "playback.audio.startTimeout": "Die Begleitspur ist nicht rechtzeitig gestartet. Öffne den Song erneut, um es noch einmal zu versuchen.",
   "playback.audio.vocalsFetchError": "Gesang konnte nicht geladen werden: {{status}}",
   "playback.background.backgroundError": "Hintergrundfehler: {{value1}}",
   "playback.background.shaderCompileError": "Shader wurde nicht kompiliert: {{error}}",

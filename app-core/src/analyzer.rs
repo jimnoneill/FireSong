@@ -232,6 +232,8 @@ fn connect_and_authenticate(
 }
 
 fn spawn_server() -> Result<ServerProcess, NightingaleError> {
+    // Direct key detection does not pass through the queue worker.
+    crate::require_preparation()?;
     let python = python_path();
     let script = analyzer_dir().join("server.py");
     let models = models_dir();
@@ -863,6 +865,11 @@ fn materialize_lyrics_from_transcript(cache: &CacheDir, file_hash: &str) {
 // ─── Worker ──────────────────────────────────────────────────────────
 
 fn spawn_worker() {
+    if crate::playback_only() {
+        lock_unpoisoned(&ANALYZER).worker_running = false;
+        info!("[analyzer] playback-only mode: leaving preparation queued");
+        return;
+    }
     std::thread::spawn(|| {
         let cache = CacheDir::new();
 

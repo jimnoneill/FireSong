@@ -27,6 +27,18 @@ mod usdx;
 mod vendor;
 mod vendor_scripts;
 
+/// Operator hold: serving prepared media is allowed, starting preparation is not.
+fn playback_only() -> bool {
+    std::env::var("FIRESONG_PLAYBACK_ONLY").as_deref() == Ok("1")
+}
+
+fn require_preparation() -> Result<(), error::NightingaleError> {
+    if playback_only() {
+        return Err("Preparation is paused; choose an already prepared track or variant".into());
+    }
+    Ok(())
+}
+
 pub use analyzer::{
     AnalysisQueue, AnalyzerView, QueuedStatus, analyzer_view, cancel_analysis, delete_cache,
     enqueue, enqueue_urgent, party_active, party_paused, party_started, realign,

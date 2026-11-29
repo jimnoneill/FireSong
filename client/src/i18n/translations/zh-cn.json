@@ -510,6 +510,7 @@
   "playback.actions.exitToMenu": "退出到菜单",
   "playback.audio.instrumentalFetchError": "获取伴奏失败：{{status}}",
   "playback.audio.loadError": "加载音频失败：{{error}}",
+  "playback.audio.startTimeout": "伴奏未能及时开始。请重新打开歌曲再试一次。",
   "playback.audio.vocalsFetchError": "获取人声失败：{{status}}",
   "playback.background.backgroundError": "背景错误：{{value1}}",
   "playback.background.shaderCompileError": "着色器未编译：{{error}}",

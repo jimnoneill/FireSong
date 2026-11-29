@@ -508,6 +508,11 @@ impl MediaSource for PlexSource {
             ));
         }
         let destination = source_cache_path(cache, &song.file_hash, container.as_deref());
+        if crate::playback_only() && destination.is_file() {
+            return Ok(destination);
+        }
+        // Do not materialize a missing original from the NAS during the hold.
+        crate::require_preparation()?;
         // Read the original straight from the library share when the server's media folder is mounted here
         // (FIRESONG_PLEX_PATH_MAP="/data=/mnt/storage/media"): one small metadata request instead of
         // streaming the whole file through Plex, which competes with people watching.

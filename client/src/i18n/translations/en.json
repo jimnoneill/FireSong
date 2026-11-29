@@ -510,6 +510,7 @@
   "playback.actions.exitToMenu": "Exit to menu",
   "playback.audio.instrumentalFetchError": "Failed to fetch instrumental: {{status}}",
   "playback.audio.loadError": "Failed to load audio: {{error}}",
+  "playback.audio.startTimeout": "The backing track did not start in time. Reopen the song to retry.",
   "playback.audio.vocalsFetchError": "Failed to fetch vocals: {{status}}",
   "playback.background.backgroundError": "Background error: {{value1}}",
   "playback.background.shaderCompileError": "Shader did not compile: {{error}}",

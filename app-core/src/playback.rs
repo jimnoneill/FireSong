@@ -353,9 +353,12 @@ pub fn ensure_playable_source_video(file_hash: &str) -> Result<Option<String>, N
     let cache = CacheDir::new();
 
     // For remote-origin songs we have to materialise the underlying media
-    // file before we can decide whether it needs ffmpeg transcoding. Folder
-    // file before we can decide whether it needs ffmpeg transcoding. Folder
-    // sources are no-ops here (the trait just hands `song.path` back).
+    // unless a compatible rendition is already cached during the operator hold.
+    let target = cache.playable_video_path(file_hash);
+    if crate::playback_only() && target.is_file() {
+        return Ok(Some(target.to_string_lossy().into_owned()));
+    }
+    // Folder sources hand back `song.path` and need no materialisation.
     let materialised = if matches!(song.origin, SongOrigin::LocalFile) {
         None
     } else {
@@ -376,10 +379,10 @@ pub fn ensure_playable_source_video(file_hash: &str) -> Result<Option<String>, N
         return Ok(Some(source_path.to_string_lossy().into_owned()));
     }
 
-    let target = cache.playable_video_path(file_hash);
     if target.is_file() {
         return Ok(Some(target.to_string_lossy().into_owned()));
     }
+    crate::require_preparation()?;
 
     loop {
         let mut inflight = PLAYABLE_VIDEO_INFLIGHT
@@ -522,6 +525,8 @@ fn extract_nge_entry(
 }
 
 fn ensure_nge_base_in_cache(song: &Song, cache: &CacheDir) -> Result<(), NightingaleError> {
+    // Both callers reach this only after checking for a ready key/tempo pair.
+    crate::require_preparation()?;
     if !song_is_nge(song) {
         return Ok(());
     }
@@ -618,6 +623,7 @@ fn no_stems_shift(
 
     let target_inst = cache.variant_instrumental_path(file_hash, &target_key, target_tempo);
     if !target_inst.is_file() {
+        crate::require_preparation()?;
         let source = resolve_original_media(&song, cache);
         let pitch_ratio = 2f64.powf(f64::from(key_offset) / 12.0);
         run_rubberband_filter(Path::new(&source), &target_inst, pitch_ratio, target_tempo)?;
@@ -718,6 +724,8 @@ pub fn ensure_mp3_stems(file_hash: &str) -> Result<(), NightingaleError> {
     if cache.has_variant_stems(file_hash) {
         return Ok(());
     }
+
+    crate::require_preparation()?;
 
     let ogg_inst = cache.legacy_instrumental_path(file_hash);
     let ogg_voc = cache.legacy_vocals_path(file_hash);
@@ -1101,6 +1109,7 @@ struct PendingDownload {
 }
 
 fn fetch_video_listing(flavor: &str) -> Result<Vec<PendingDownload>, String> {
+    crate::require_preparation().map_err(|err| err.to_string())?;
     let api_key = option_env!("PIXABAY_API_KEY")
         .map(|s| s.to_string())
         .or_else(|| std::env::var("PIXABAY_API_KEY").ok())

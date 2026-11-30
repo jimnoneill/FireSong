@@ -601,12 +601,24 @@ async fn run(hub: Arc<Hub>, timings: Timings, flight: Flight, role: Role, mut so
 }
 
 async fn close(socket: &mut WebSocket, code: u16) {
-    let _ = socket
-        .send(Message::Close(Some(CloseFrame {
-            code,
-            reason: "".into(),
-        })))
-        .await;
+    // Dropping a TCP socket with unread bytes (even a pong) can reset it
+    // before the phone sees our close code. Finish the closing handshake,
+    // but don't let a peer that has stopped reading or replying hold a seat.
+    let _ = tokio::time::timeout(Duration::from_millis(500), async {
+        socket
+            .send(Message::Close(Some(CloseFrame {
+                code,
+                reason: "".into(),
+            })))
+            .await?;
+        while let Some(Ok(message)) = socket.recv().await {
+            if matches!(message, Message::Close(_)) {
+                break;
+            }
+        }
+        Ok::<(), axum::Error>(())
+    })
+    .await;
 }
 
 /// A phone page opened on the TV door sends `hello {v, micId, ...}`. Unknown

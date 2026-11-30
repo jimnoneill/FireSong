@@ -26,12 +26,13 @@ below.
 
 - The TV and phone screens now show FireSong's name, logo, icons and mascot, with a note that FireSong is built on Nightingale. The mascot reacts to every noraebang score on the TV and on your phone, greets you on the phone mic page in your slot's colour, and a FireSong stage replaces the black screen when no background clip can play. The update menu, which offered Nightingale's releases, is gone.
 - Scanning a party QR code opens the phone page, and guests can no longer change the queue or playback through the old queue page.
-- Song analysis waits while the GPU is reserved or short of memory. Operators can also hold preparation and play only songs that are ready, to protect other streams.
-- A song a guest reserved before it was ready now gets prepared ahead of background preparation.
+- Song analysis waits while the GPU is reserved or short of memory. Operators can also hold preparation and play only songs that are ready, without fetching missing originals from Plex, Jellyfin or Navidrome.
+- FireSong can read Plex originals from a mapped library share. If it cannot find the matching file inside that share, it asks Plex for the original instead.
+- A song a guest reserved before it was ready gets prepared ahead of background songs, even if a party starts while the GPU is busy.
 - If a phone can't reach the TV, it says to join the home Wi-Fi instead of spinning.
 - The TV has its own song book for the remote: press OK on "Pick a song" in the party lobby, browse or search the songs that are ready in big rows, and OK adds one to the queue. It replaces the desktop library, whose small controls and analysis tools the remote could not use.
 - The party lobby always highlights the button the remote is on.
-- Songs on the self-hosted web app (and the TV) stream instead of loading whole first. The backing track gets a head start before scoring loads, leaving fewer competing downloads on the TV. A stalled track now reports a retry instead of waiting indefinitely.
+- Songs on the self-hosted web app (and the TV) stream instead of loading whole first. The backing track gets a head start before scoring loads, and a stalled start reports a retry. Switching songs clears the old score and playback state, and the guide vocal stops with the backing track.
 - The pause box opens on Continue, so OK on a remote resumes the song instead of ending it, and on the TV it is big enough to read from the couch.
 - While a song plays, the TV shows a hint for the remote in place of keyboard shortcuts and analysis notes.
 - Party QR codes work whenever FireSong is on the TV: the self-hosted server opens the guests' door by itself, and closes it again 20 minutes after you leave the app.
@@ -48,7 +49,8 @@ below.
 
 ### Fixes
 
-- For now the TV no longer plays the singers' voices, only the song: phones still sing in for the score. Open the TV page with `?voices=on` to hear them again.
+- By default the TV plays only the song. Phones still score and can tune their mics, but no longer show volume and echo controls for a voice nobody can hear. Open the TV page with `?voices=on` to hear the singers and show those controls again.
+- Phones are less likely to see a connection reset instead of the reason the server closed their connection.
 - Singers are clearly heard over the song again: on the TV the song now plays 10 dB under its master while the voices stay at full level (turn the TV up a little), and the echo is lighter.
 - Your voice comes out of the TV sooner and with a proper noraebang echo: the TV plays through its fastest audio output (about 125 ms sooner on a Fire TV Cube), and the echo is short repeats 120 ms apart behind your full voice, thinning out like a noraebang echo, instead of a copy timed to your phone's delay. In the FireSong TV app, a trial (off by default) plays phone voices through the app itself, so singers hear themselves noticeably sooner and without brief dropouts; the trial plays everything a little quieter, so turn the TV up a bit.
 - You can hear yourself sing on the TV: each phone's voice is now brought up to a singing level on the TV (phones send their microphones without automatic gain, so a singer came out 20-30 dB under the song), and quiet phones are scored properly. On the TV the original singer's vocal no longer plays under your voice unless someone turns it up.

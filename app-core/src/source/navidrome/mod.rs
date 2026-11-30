@@ -263,7 +263,7 @@ impl NavidromeSource {
         if dest.is_file() {
             return Ok(dest);
         }
-
+        crate::require_preparation()?;
         info!("[navidrome] Downloading source for {item_id}");
         let dest = self.download_client.download_to_file(
             "download source",

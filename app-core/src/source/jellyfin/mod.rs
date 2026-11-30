@@ -410,7 +410,7 @@ impl JellyfinSource {
         if dest.is_file() {
             return Ok(dest);
         }
-
+        crate::require_preparation()?;
         info!("[jellyfin] Downloading source for {item_id}");
         let path = format!("/Items/{}/Download", urlencoding::encode(item_id));
         let dest = self

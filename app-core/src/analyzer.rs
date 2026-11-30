@@ -881,6 +881,16 @@ fn spawn_worker() {
             gpu_gate::wait_for_gpu(|| !lock_unpoisoned(&ANALYZER).queue.is_empty());
             let file_hash = {
                 let mut state = lock_unpoisoned(&ANALYZER);
+                // A TV may have joined, or the urgent song may have been
+                // cancelled, while we waited for GPU memory.
+                if party_active()
+                    && state
+                        .queue
+                        .front()
+                        .is_some_and(|hash| !state.urgent.contains(hash))
+                {
+                    continue;
+                }
                 match state.queue.pop_front() {
                     Some(hash) => {
                         state.urgent.remove(&hash);

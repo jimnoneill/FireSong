@@ -273,6 +273,7 @@ static _Atomic float mix_wet, mix_feedback, mix_lowpass, mix_reverb;
 static fsv_compressor *bus_comp, *limiter;
 static fsv_reverb *reverb;
 static int64_t r_expected, cb_next_index, cb_last_ns;
+static int room_active; /* R: shared reverb holds audio from a monitored slot */
 static int beep_on;
 static int64_t beep_from;
 static float in_buf[FSV_SLOTS][RENDER_MAX], bus_buf[RENDER_MAX], rev_buf[RENDER_MAX], left[RENDER_MAX],
@@ -306,7 +307,7 @@ static _Atomic int64_t callbacks, tap_dropped, format_errors, format_seen, forma
 static _Atomic int64_t conceals, resyncs, concealed_frames, silent_frames, clamp_hits; /* R */
 static _Atomic int64_t output_stalls, last_stall_us, callbacks_over_2ms;            /* R */
 static _Atomic int64_t ratio_lo_ppm, ratio_hi_ppm, longest_gap_us, busy_ns, cb_gap_max_us; /* R, per window */
-static _Atomic int64_t push_gaps, push_intervals, push_gap_logged_ns;               /* P */
+static _Atomic int64_t push_gaps, push_intervals;                                   /* P */
 static _Atomic int64_t drains, drains_over_25ms;                                    /* D */
 static _Atomic int peak_q15;
 static pthread_mutex_t stats_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -503,6 +504,7 @@ static int reset_all(void) {
   duck_gain = db_to_gain(FSV_FEEDBACK_DUCK_DB);
   trim_gain = db_to_gain(FSV_VOICE_TRIM_DB);
   r_expected = -1;
+  room_active = 0;
   cb_next_index = -1;
   cb_last_ns = 0;
   c_stalls_logged = 0;
@@ -536,7 +538,6 @@ static int reset_all(void) {
   atomic_store(&cb_gap_max_us, 0);
   atomic_store(&push_gaps, 0);
   atomic_store(&push_intervals, 0);
-  atomic_store(&push_gap_logged_ns, 0);
   atomic_store(&drains, 0);
   atomic_store(&drains_over_25ms, 0);
   return 1;
@@ -1052,15 +1053,11 @@ static void put_mark(slot *s, push_state *ps, int64_t pos, int64_t t) {
   atomic_store_explicit(&s->marks_head, index + 1, memory_order_release);
 }
 
-/* Counts a push interval; one over 20 ms is logged, at most once a second across the slots. */
-static void note_push_interval(int index, int64_t t, int64_t interval) {
+/* The stats reader reports gaps; the WebRTC audio thread must not log. */
+static void note_push_interval(int64_t interval) {
   atomic_fetch_add_explicit(&push_intervals, 1, memory_order_relaxed);
   if (interval <= PUSH_GAP_NS) return;
   atomic_fetch_add_explicit(&push_gaps, 1, memory_order_relaxed);
-  int64_t logged = atomic_load_explicit(&push_gap_logged_ns, memory_order_relaxed);
-  if (t - logged >= LOG_EVERY_NS && atomic_compare_exchange_strong(&push_gap_logged_ns, &logged, t)) {
-    LOGW("fsv: push gap %d ms slot %d", (int)(interval / 1000000), index + 1);
-  }
 }
 
 static void tap_block_done(slot *s, push_state *ps) {
@@ -1087,7 +1084,7 @@ static int push_owned(int index, slot *s, int gen, const int16_t *pcm, int frame
   if (atomic_exchange_explicit(&s->p_req, 0, memory_order_acq_rel) & REQ_RELEASE) reset_level(ps);
   if (ps->last_push_ns != 0) {
     hist_add(&h_push, (t - ps->last_push_ns) / 1000);
-    note_push_interval(index, t, t - ps->last_push_ns);
+    note_push_interval(t - ps->last_push_ns);
   }
   ps->last_push_ns = t;
 
@@ -1097,16 +1094,19 @@ static int push_owned(int index, slot *s, int gen, const int16_t *pcm, int frame
     ps->level.target = db_to_gain(boost);
   }
 
+  uint32_t word = atomic_load_explicit(&mon_word, memory_order_acquire);
+  int monitor = atomic_load_explicit(&s->monitor, memory_order_relaxed);
   int64_t w = atomic_load_explicit(&s->write, memory_order_relaxed);
   int64_t r = atomic_load_explicit(&s->read, memory_order_acquire);
-  int to_ring = RING_FRAMES - (w - r) >= frames;
+  int to_ring = (monitor || mon_measuring(word, index)) && RING_FRAMES - (w - r) >= frames;
   int tap_on = atomic_load_explicit(&s->tap, memory_order_relaxed);
   if (!tap_on) ps->acc_n = 0;
   int64_t an_w = atomic_load_explicit(&s->an_w, memory_order_relaxed);
-  atomic_store_explicit(&s->an_reserve, an_w + frames, memory_order_relaxed);
-  atomic_thread_fence(memory_order_release);
+  if (monitor) {
+    atomic_store_explicit(&s->an_reserve, an_w + frames, memory_order_relaxed);
+    atomic_thread_fence(memory_order_release);
+  }
 
-  uint32_t word = atomic_load_explicit(&mon_word, memory_order_acquire);
   int measuring = mon_measuring(word, index) && MON_CODE(word) != MON_FOUND;
   if (measuring && MON_SERIAL(word) != ps->mon_serial) {
     ps->mon_serial = MON_SERIAL(word);
@@ -1126,7 +1126,7 @@ static int push_owned(int index, slot *s, int gen, const int16_t *pcm, int frame
       atomic_store_explicit(&s->level_rms, meter_rms, memory_order_relaxed);
       atomic_store_explicit(&s->gate_open, meter_open, memory_order_relaxed);
     }
-    atomic_store_explicit(&s->an[(an_w + i) & ANALYSIS_MASK], g, memory_order_relaxed);
+    if (monitor) atomic_store_explicit(&s->an[(an_w + i) & ANALYSIS_MASK], g, memory_order_relaxed);
     float y = g * fsv_ramp_next(&ps->level);
     if (tap_on) {
       ps->acc[ps->acc_n++] = y;
@@ -1141,7 +1141,7 @@ static int push_owned(int index, slot *s, int gen, const int16_t *pcm, int frame
     }
   }
 
-  atomic_store_explicit(&s->an_w, an_w + frames, memory_order_release);
+  if (monitor) atomic_store_explicit(&s->an_w, an_w + frames, memory_order_release);
   atomic_store_explicit(&s->push_frames, frames, memory_order_relaxed);
   if (to_ring) {
     atomic_store_explicit(&s->write, w + frames, memory_order_release);
@@ -1578,13 +1578,13 @@ static void update_notch(render_slot *rs, float hz) {
 }
 
 /* The slot's output stage (compressor, notch, fader, monitor) into the dry bus, its echo and the reverb send. */
-static void run_strip(slot *s, render_slot *rs, float *x, int n, const echo_mix *mix, int measuring) {
+static void run_strip(slot *s, render_slot *rs, float *x, int n, const echo_mix *mix) {
   float volume = atomic_load_explicit(&s->volume, memory_order_relaxed);
   float fader = atomic_load_explicit(&s->muted, memory_order_relaxed)
                     ? 0.0f
                     : (atomic_load_explicit(&s->ducked, memory_order_relaxed) ? duck_gain : 1.0f) * volume;
   rs->fader.target = fader;
-  rs->monitor.target = atomic_load_explicit(&s->monitor, memory_order_relaxed) && !measuring ? 1.0f : 0.0f;
+  rs->monitor.target = 1.0f;
   float echo = mix->wet * atomic_load_explicit(&s->echo_amount, memory_order_relaxed);
   rs->echo_send.target = echo < FSV_MAX_WET_GAIN ? echo : FSV_MAX_WET_GAIN;
   rs->reverb_send.target = mix->reverb_send;
@@ -1671,6 +1671,7 @@ static void render_piece(int16_t *out, int n, int64_t frame_index) {
 
   memset(bus_buf, 0, (size_t)n * sizeof(float));
   memset(rev_buf, 0, (size_t)n * sizeof(float));
+  int audible = 0;
   int64_t ratio_lo = INT64_MAX, ratio_hi = INT64_MIN;
   for (int i = 0; i < FSV_SLOTS; i++) {
     slot *s = &slots[i];
@@ -1679,16 +1680,24 @@ static void render_piece(int16_t *out, int n, int64_t frame_index) {
       init_render_dsp(rs);
       rs->live_seen = UINT32_MAX;
     }
-    if (!atomic_load_explicit(&s->in_use, memory_order_relaxed)) {
-      if (rs->live_seen != 0) {
-        rs->live_seen = 0;
-        rs->active = 0;
-      }
+    int measuring = mon_measuring(word, i);
+    int monitor = atomic_load_explicit(&s->monitor, memory_order_relaxed) && !measuring;
+    if (!monitor && rs->monitor.target != 0.0f) {
+      init_render_dsp(rs);
+      atomic_store_explicit(&s->out_rms, 0.0f, memory_order_relaxed);
+    }
+    if (!atomic_load_explicit(&s->in_use, memory_order_relaxed) || (!monitor && !measuring)) {
+      rs->live_seen = UINT32_MAX;
+      rs->active = 0;
+      atomic_store_explicit(&s->fill, 0, memory_order_relaxed);
       atomic_store_explicit(&s->read, atomic_load_explicit(&s->write, memory_order_acquire), memory_order_release);
       continue;
     }
     take_slot(i, s, rs, in_buf[i], n, frame_index, word);
-    run_strip(s, rs, in_buf[i], n, &mix, mon_measuring(word, i));
+    if (monitor) {
+      run_strip(s, rs, in_buf[i], n, &mix);
+      audible = 1;
+    }
     if (rs->active && !rs->priming && !rs->gap) {
       int64_t ppm = (int64_t)floor((rs->ratio - 1.0) * 1e6 + 0.5);
       if (ppm < ratio_lo) ratio_lo = ppm;
@@ -1700,10 +1709,22 @@ static void render_piece(int16_t *out, int n, int64_t frame_index) {
     max_update(&ratio_hi_ppm, ratio_hi);
   }
 
+  if (!audible && room_active) {
+    fsv_reverb_reset(reverb);
+    fsv_compressor_reset(bus_comp);
+    fsv_compressor_reset(limiter);
+  }
+  room_active = audible;
+  if (!audible && !beep_on) {
+    memset(out, 0, (size_t)n * 2 * sizeof(*out));
+    return;
+  }
   memcpy(left, bus_buf, (size_t)n * sizeof(float));
   memcpy(right, bus_buf, (size_t)n * sizeof(float));
-  fsv_reverb_run(reverb, rev_buf, left, right, n);
-  fsv_compressor_run_stereo(bus_comp, left, right, n);
+  if (audible) {
+    fsv_reverb_run(reverb, rev_buf, left, right, n);
+    fsv_compressor_run_stereo(bus_comp, left, right, n);
+  }
   if (beep_on) add_beep(frame_index, n);
   fsv_compressor_run_stereo(limiter, left, right, n);
 

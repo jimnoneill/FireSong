@@ -33,7 +33,7 @@ struct fsv_reverb {
 
 int fsv_reverb_size(void) { return (int)sizeof(struct fsv_reverb); }
 
-static void clear(fsv_reverb *r) {
+void fsv_reverb_reset(fsv_reverb *r) {
   memset(r->buffer, 0, sizeof(r->buffer));
   memset(r->position, 0, sizeof(r->position));
   r->denormal = 1e-20f;
@@ -79,7 +79,7 @@ int fsv_reverb_init(fsv_reverb *r, float fs, float rt60_s, float energy_gain_db)
   const float norm = (float)(1.0 / sqrt((double)LINES));
   r->in_gain = norm;
   r->out_gain = norm;
-  clear(r);
+  fsv_reverb_reset(r);
 
   /* The impulse response over 3 x RT60 (-180 dB), unscaled. */
   const long frames = lround(3.0 * rt60_s * (double)fs);
@@ -96,7 +96,7 @@ int fsv_reverb_init(fsv_reverb *r, float fs, float rt60_s, float energy_gain_db)
   if (!(energy > 0.0)) return -1;
 
   r->out_gain = (float)(norm * sqrt(pow(10.0, energy_gain_db / 10.0) / energy));
-  clear(r);
+  fsv_reverb_reset(r);
   return 0;
 }
 

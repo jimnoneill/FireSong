@@ -44,6 +44,7 @@ void  fsv_echo_reset(fsv_echo *e);
 /* reverb.c */
 typedef struct fsv_reverb fsv_reverb;           /* opaque */
 int   fsv_reverb_size(void);
+void  fsv_reverb_reset(fsv_reverb *r);
 /* energy_gain_db: the mean per-channel energy gain of the impulse response (FSV_REVERB_ENERGY_GAIN_DB).
    Returns 0, or -1 when fs or rt60_s is not positive. */
 int   fsv_reverb_init(fsv_reverb *r, float fs, float rt60_s, float energy_gain_db);

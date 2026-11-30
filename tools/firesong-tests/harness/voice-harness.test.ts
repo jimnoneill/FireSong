@@ -423,7 +423,7 @@ describe('independent slots', () => {
     const tvBrowser = await launch(lowToneWav);
     const otherBrowser = await launch(highToneWav);
     browsers.push(tvBrowser, otherBrowser);
-    const tv = await openTv(tvBrowser, relay, '?tv=1&voices=on');
+    const tv = await openTv(tvBrowser, relay, '?tv=1');
     await joinPhone(tvBrowser, relay, 'fakeLow12345', 1, tv);
     const high = await joinPhone(otherBrowser, relay, 'fakeHigh1234', 2, tv);
 
@@ -444,6 +444,9 @@ describe('independent slots', () => {
     console.info('[two phones] low', low, 'high', highPitch);
     expect(low.withinRatio).toBeGreaterThanOrEqual(0.9);
     expect(highPitch.withinRatio).toBeGreaterThanOrEqual(0.9);
+    const silent = await tv.evaluate(() => window.harness.record(400));
+    expect(silent.length).toBeGreaterThan(0);
+    expect(silent.every((sample) => sample === 0)).toBe(true);
 
     const killAt = await tv.evaluate(() => performance.now());
     await high.evaluate(() => window.fakePhone.leave(false));

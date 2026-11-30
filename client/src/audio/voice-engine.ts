@@ -13,7 +13,7 @@ import {
 /**
  * The TV's long-lived voice context. It owns every phone voice from join to
  * leave, so pauses and song changes never rebuild audio graphs or stop
- * tracks. Slots feed `bus` (dry and echo) and `reverbSend`; voices leave
+ * tracks. Slots feed `bus` (dry and echo) and a shared reverb; voices leave
  * through the bus compressor and the voice limiter, `output`. The song comes
  * in at `speakers`, its own level (the song trim, 0 dB unless set), and meets
  * the voices in a last limiter, so together they never clip. The trim acts on
@@ -23,7 +23,7 @@ import {
 export type VoiceEngine = {
   readonly context: AudioContext;
   readonly bus: GainNode;
-  readonly reverbSend: GainNode;
+  setReverbSend(source: GainNode, enabled: boolean): void;
   readonly output: DynamicsCompressorNode;
   /** Where the song's stems connect: the song's own level, in front of the mix limiter. */
   readonly speakers: GainNode;
@@ -99,9 +99,9 @@ const meterSongPeak = async (
 
 export const createVoiceEngine = (context: AudioContext): VoiceEngine => {
   const bus = context.createGain();
-  const reverbSend = context.createGain();
-  const reverb = context.createConvolver();
-  reverb.buffer = reverbImpulse(context);
+  const sends = new Set<GainNode>();
+  let reverb: ConvolverNode | null = null;
+  let impulse: AudioBuffer | null = null;
   const busCompressor = compressor(context, BUS_COMPRESSOR_THRESHOLD_DB, BUS_COMPRESSOR_RATIO);
   const limiter = compressor(context, LIMITER_THRESHOLD_DB, LIMITER_RATIO);
   limiter.knee.value = 0;
@@ -116,7 +116,7 @@ export const createVoiceEngine = (context: AudioContext): VoiceEngine => {
   speakers.connect(mix);
 
   bus.connect(busCompressor);
-  reverbSend.connect(reverb).connect(busCompressor);
+
   busCompressor.connect(limiter).connect(mix);
   const meter = context.createAnalyser();
   meter.fftSize = METER_FFT_SIZE;
@@ -132,7 +132,24 @@ export const createVoiceEngine = (context: AudioContext): VoiceEngine => {
   return {
     context,
     bus,
-    reverbSend,
+    setReverbSend: (source, enabled) => {
+      if (enabled) {
+        if (reverb === null) {
+          reverb = context.createConvolver();
+          impulse ??= reverbImpulse(context);
+          reverb.buffer = impulse;
+          reverb.connect(busCompressor);
+        }
+        source.connect(reverb);
+        sends.add(source);
+      } else if (reverb !== null && sends.delete(source)) {
+        source.disconnect(reverb);
+        if (sends.size === 0) {
+          reverb.disconnect();
+          reverb = null;
+        }
+      }
+    },
     output: limiter,
     speakers,
     ready,

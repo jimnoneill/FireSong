@@ -162,14 +162,13 @@ const buildStrip = (engine: VoiceEngine): StripNodes => {
   reverbSend.gain.value = DEFAULT_ECHO_MIX.reverbSend;
 
   hpf.connect(gate);
-  gate.connect(analyser);
-  gate.connect(level).connect(compressor).connect(notch).connect(fader).connect(monitor);
-  monitor.connect(dry).connect(engine.bus);
+  gate.connect(level);
+  compressor.connect(notch).connect(fader).connect(monitor);
+  monitor.connect(dry);
   monitor.connect(echoSend).connect(echoDelay);
   echoDelay.connect(echoLowpass).connect(echoHighpass);
-  echoHighpass.connect(echoFeedback).connect(echoDelay);
-  echoHighpass.connect(engine.bus);
-  monitor.connect(reverbSend).connect(engine.reverbSend);
+  echoHighpass.connect(echoFeedback);
+  monitor.connect(reverbSend);
 
   return {
     hpf,
@@ -251,6 +250,7 @@ class SlotStrip {
   dispose(): void {
     this.detach();
     this.setTap(null);
+    this.setMonitor(false);
     for (const processor of [this.nodes.gate, this.nodes.chunker]) {
       processor.parameters.get(ACTIVE_PARAM)?.setValueAtTime(0, this.engine.context.currentTime);
     }
@@ -267,7 +267,37 @@ class SlotStrip {
   }
 
   setMonitor(on: boolean): void {
+    if (on === this.monitored) {
+      return;
+    }
     this.monitored = on;
+    const {
+      gate,
+      analyser,
+      level,
+      compressor,
+      dry,
+      echoHighpass,
+      echoFeedback,
+      echoDelay,
+      reverbSend,
+    } = this.nodes;
+    // Disconnect the returns and the repeat loop, not just the send gain. The
+    // pitch tap still takes the levelled voice without pulling the speaker FX.
+    if (on) {
+      gate.connect(analyser);
+      level.connect(compressor);
+      dry.connect(this.engine.bus);
+      echoHighpass.connect(this.engine.bus);
+      echoFeedback.connect(echoDelay);
+    } else {
+      gate.disconnect(analyser);
+      level.disconnect(compressor);
+      dry.disconnect(this.engine.bus);
+      echoHighpass.disconnect(this.engine.bus);
+      echoFeedback.disconnect(echoDelay);
+    }
+    this.engine.setReverbSend(reverbSend, on);
     ramp(this.nodes.monitor.gain, on ? 1 : 0, this.engine.context);
     if (!on) {
       this.tracker.reset();

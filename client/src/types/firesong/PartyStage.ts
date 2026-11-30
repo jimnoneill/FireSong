@@ -6,6 +6,10 @@ import type { StageKind } from "./StageKind";
  */
 export type PartyStage = { state: StageKind, 
 /**
+ * Absent unless the TV advertises speaker monitoring.
+ */
+voicesOnTv?: boolean, 
+/**
  * The reservation being sung, when the song came from the queue.
  */
 reservationId?: string, title?: string, artist?: string, 

@@ -455,6 +455,7 @@ const nightScoreSchema = z.object({
 });
 
 const partyStageSchema = z.object({
+  voicesOnTv: z.boolean().optional(),
   state: stageKindSchema,
   reservationId: z.string().min(1).optional(),
   title: z.string().optional(),

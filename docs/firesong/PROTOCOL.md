@@ -567,6 +567,8 @@ When the server runs a separate phone listener (`NIGHTINGALE_REMOTE_BIND`, §1),
 
 ### 13.5 TV → server (`TvPartyToServer`)
 
+The optional `voicesOnTv` boolean on `stage` is echoed in the party snapshot. Phones show speaker mix controls only when the TV is connected and explicitly sends `true`. Missing or false does not disable pitch scoring or mic tuning.
+
 | `type` | Fields | Notes |
 |---|---|---|
 | `stage` | `state`: `lobby`, `starting`, `singing`, `paused`, `reveal`; `entryId?` (the playback-queue entry being played); `singers: slot[]` (the slots it scores); `title?`; `artist?`; `countdownSecs?` 0-120 | After `ready` and on every change. The server maps `entryId` to the reservation. Until the first `stage`, and after the TV socket closes, the stage is `lobby` with no singers. |

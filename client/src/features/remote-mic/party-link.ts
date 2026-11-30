@@ -5,6 +5,7 @@ import type { MicBackendKind } from '@/bridge/mic-backend';
 import { microphoneAdapter } from '@/bridge/microphone';
 import type { RemoteMics, TvPartyEvent } from '@/bridge/remote-mics';
 import { measureMicLatencySec } from '@/features/microphone/lib/latency-test';
+import { getNoraebangSettings, subscribeNoraebangSettings } from '@/features/noraebang/settings';
 import { partyTv } from '@/features/party-lobby/party-store';
 
 import { CALIBRATION_SETTLE_MS, PhoneCalibrator } from './phone-calibration';
@@ -45,7 +46,7 @@ const measureOnBackend = async (
     throw new Error('the voice backend changed during the beep test');
   }
   const slot = mics.slotForMicrophone(deviceId);
-  if (backend === 'native' && slot !== null) {
+  if (backend === 'native' && slot !== null && mics.slotStatus(slot)?.monitored === true) {
     flight('monitor-latency', { slot, ...(await mics.measureMonitor(slot)) });
   }
   return { seconds, backend };
@@ -118,9 +119,21 @@ export const linkParty = (mics: RemoteMics): (() => void) => {
     }
   };
 
-  const detach = partyTv.attachSink({ send: (frame) => mics.sendParty(frame) });
+  let voicesOnTv = getNoraebangSettings().voicesOnTv;
+  const detach = partyTv.attachSink({
+    send: (frame) =>
+      mics.sendParty(frame.type === 'stage' && voicesOnTv ? { ...frame, voicesOnTv } : frame),
+  });
+  const unsubscribeSettings = subscribeNoraebangSettings(() => {
+    const next = getNoraebangSettings().voicesOnTv;
+    if (next !== voicesOnTv) {
+      voicesOnTv = next;
+      partyTv.onReady();
+    }
+  });
   const unsubscribe = mics.subscribeParty(onEvent);
   return () => {
+    unsubscribeSettings();
     unsubscribe();
     detach();
   };

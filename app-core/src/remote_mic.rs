@@ -1051,6 +1051,10 @@ pub struct NightScore {
 #[ts(export, export_to = "firesong/")]
 pub struct PartyStage {
     pub state: StageKind,
+    /// Absent unless the TV advertises speaker monitoring.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub voices_on_tv: Option<bool>,
     /// The reservation being sung, when the song came from the queue.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -1325,6 +1329,9 @@ pub enum TvPartyToServer {
     /// What the TV shows; sent on every change and after `ready`.
     Stage {
         state: StageKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        voices_on_tv: Option<bool>,
         /// The playback-queue entry being played, when it came from the queue.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
@@ -2052,6 +2059,7 @@ mod tests {
         let tv = [
             TvPartyToServer::Stage {
                 state: StageKind::Lobby,
+                voices_on_tv: None,
                 entry_id: None,
                 singers: vec![],
                 title: None,
@@ -2290,6 +2298,7 @@ mod tests {
             tv_connected: true,
             stage: PartyStage {
                 state: StageKind::Singing,
+                voices_on_tv: Some(true),
                 reservation_id: Some("r3".into()),
                 title: Some("Song 2".into()),
                 artist: Some("Blur".into()),
@@ -2362,7 +2371,7 @@ mod tests {
             to_json(&frame),
             json!({"type": "party", "party": {
                 "rev": 9, "tvConnected": true,
-                "stage": {"state": "singing", "reservationId": "r3", "title": "Song 2",
+                "stage": {"state": "singing", "voicesOnTv": true, "reservationId": "r3", "title": "Song 2",
                           "artist": "Blur", "singers": [1]},
                 "queue": [
                     {"reservationId": "r4", "entryId": "12", "fileHash": HASH, "title": "Wonderwall",

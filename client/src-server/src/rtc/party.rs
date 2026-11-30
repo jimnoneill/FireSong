@@ -64,6 +64,7 @@ impl Room {
 /// What the TV last reported with `stage`.
 struct Stage {
     state: StageKind,
+    voices_on_tv: Option<bool>,
     reservation_id: Option<String>,
     /// `None` when the song did not come from the queue.
     shiftable: Option<bool>,
@@ -77,6 +78,7 @@ impl Stage {
     fn lobby() -> Self {
         Self {
             state: StageKind::Lobby,
+            voices_on_tv: None,
             reservation_id: None,
             shiftable: None,
             singers: Vec::new(),
@@ -89,6 +91,7 @@ impl Stage {
     fn public(&self) -> PartyStage {
         PartyStage {
             state: self.state,
+            voices_on_tv: self.voices_on_tv,
             reservation_id: self.reservation_id.clone(),
             title: self.title.clone(),
             artist: self.artist.clone(),
@@ -866,6 +869,7 @@ impl Inner {
         match frame {
             TvPartyToServer::Stage {
                 state,
+                voices_on_tv,
                 entry_id,
                 singers,
                 title,
@@ -883,6 +887,7 @@ impl Inner {
                 }
                 self.room.stage = Stage {
                     state,
+                    voices_on_tv,
                     reservation_id: item.as_ref().map(|item| item.reservation_id.clone()),
                     shiftable: item.map(|item| item.shiftable),
                     singers,

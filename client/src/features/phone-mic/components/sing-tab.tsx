@@ -72,7 +72,9 @@ function JoinedSing({ app, mic, party, slot, offline }: SingTabProps) {
         onToggleMute={() => app.session.toggleMute()}
         onTapToResume={() => app.session.tapToResume()}
       />
-      <MixControls party={party} controller={app.party} slot={slot} disabled={offline} />
+      {party.snapshot?.tvConnected === true && party.snapshot.stage.voicesOnTv === true ? (
+        <MixControls party={party} controller={app.party} slot={slot} disabled={offline} />
+      ) : null}
       <TuneMic party={party} controller={app.party} disabled={offline} />
       <Button
         type="button"

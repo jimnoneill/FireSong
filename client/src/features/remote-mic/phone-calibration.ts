@@ -65,7 +65,10 @@ export class PhoneCalibrator {
     await this.deps.settle();
     const seconds = await this.deps.measure(remoteMicDeviceId(micId));
     const latencyMs = Math.min(MAX_LATENCY_MS, Math.max(0, Math.round(seconds * 1000)));
-    this.deps.reportLatency(micId, latencyMs, 'beep');
+    if (!this.deps.reportLatency(micId, latencyMs, 'beep')) {
+      this.fail(slot, 'no-audio');
+      return;
+    }
     this.deps.send({ type: 'calibration', slot, state: 'done', latencyMs });
   }
 

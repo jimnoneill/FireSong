@@ -7,7 +7,7 @@ import type { StageKind } from "./StageKind";
 /**
  * TV -> server party frames, on the full listener's `/rtc`.
  */
-export type TvPartyToServer = { "type": "stage", state: StageKind, 
+export type TvPartyToServer = { "type": "stage", state: StageKind, voicesOnTv?: boolean, 
 /**
  * The playback-queue entry being played, when it came from the queue.
  */

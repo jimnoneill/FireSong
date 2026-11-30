@@ -4,7 +4,7 @@
 //! URL. This matters for the local video proxy and for artwork/cache requests,
 //! where URLs are commonly logged by HTTP infrastructure.
 
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -161,9 +161,6 @@ impl PlexClient {
         path: &str,
         dest: &Path,
     ) -> Result<PathBuf, NightingaleError> {
-        if let Some(parent) = dest.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
         // Tell PMS this is an original-file download, not an ad-hoc playback
         // request. Without this flag Plex may try to make a streaming decision
         // and return 5xx for otherwise downloadable audio.
@@ -171,16 +168,10 @@ impl PlexClient {
             .authed_get(path, &[("download", "1")])?
             .call()
             .map_err(|error| NightingaleError::plex(stage, error))?;
-        let temporary = dest.with_extension("part");
-        {
-            let mut body = response.into_body();
-            let mut reader = body.as_reader();
-            let mut file = std::fs::File::create(&temporary)?;
-            std::io::copy(&mut reader, &mut file)?;
-            file.flush()?;
-        }
-        std::fs::rename(&temporary, dest)?;
-        Ok(dest.to_path_buf())
+        Ok(super::cache_original(
+            response.into_body().as_reader(),
+            dest,
+        )?)
     }
 
     pub fn open_stream(

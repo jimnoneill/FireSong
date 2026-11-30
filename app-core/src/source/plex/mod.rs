@@ -167,17 +167,16 @@ impl PlexSource {
     fn local_original(&self, item_id: &str, part_key: &str) -> Option<PathBuf> {
         let (from, to) = plex_path_map()?;
         let item = self.fetch_item(item_id).ok()?;
-        let parts: Vec<&PlexPart> = item
+        let part = item
             .media
             .iter()
             .flat_map(|media| media.parts.iter())
-            .collect();
-        let part = parts
-            .iter()
-            .find(|part| part.key == part_key)
-            .or_else(|| parts.first())?;
-        let local = map_server_path(part.file.as_deref()?, &from, &to)?;
-        local.is_file().then_some(local)
+            .find(|part| part.key == part_key)?;
+        let root = std::fs::canonicalize(&to).ok()?;
+        let local = map_server_path(part.file.as_deref()?, &from, &to)?
+            .canonicalize()
+            .ok()?;
+        (local.starts_with(root) && local.is_file()).then_some(local)
     }
 
     fn build_song(
@@ -508,7 +507,7 @@ impl MediaSource for PlexSource {
             ));
         }
         let destination = source_cache_path(cache, &song.file_hash, container.as_deref());
-        if crate::playback_only() && destination.is_file() {
+        if destination.is_file() {
             return Ok(destination);
         }
         // Do not materialize a missing original from the NAS during the hold.
@@ -517,7 +516,7 @@ impl MediaSource for PlexSource {
         // (FIRESONG_PLEX_PATH_MAP="/data=/mnt/storage/media"): one small metadata request instead of
         // streaming the whole file through Plex, which competes with people watching.
         if let Some(local) = self.local_original(item_id, part_key) {
-            match copy_into_cache(&local, &destination) {
+            match std::fs::File::open(local).and_then(|file| cache_original(file, &destination)) {
                 Ok(path) => {
                     info!("[plex] Copied source for {item_id} from the library share");
                     return Ok(path);
@@ -573,16 +572,21 @@ fn map_server_path(file: &str, from: &str, to: &str) -> Option<PathBuf> {
     Some(std::path::Path::new(to).join(rel))
 }
 
-fn copy_into_cache(
-    local: &std::path::Path,
+fn cache_original(
+    mut source: impl std::io::Read,
     dest: &std::path::Path,
-) -> Result<PathBuf, NightingaleError> {
+) -> std::io::Result<PathBuf> {
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let temporary = dest.with_extension("part");
-    std::fs::copy(local, &temporary)?;
-    std::fs::rename(&temporary, dest)?;
+    let temporary = dest.with_extension(format!("{:032x}.part", rand::random::<u128>()));
+    let mut file = std::fs::File::create_new(&temporary)?;
+    let copied = std::io::copy(&mut source, &mut file);
+    drop(file);
+    if let Err(error) = copied.and_then(|_| std::fs::rename(&temporary, dest)) {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(error);
+    }
     Ok(dest.to_path_buf())
 }
 

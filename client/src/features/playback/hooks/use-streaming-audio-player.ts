@@ -109,8 +109,11 @@ const canPlay = (element: HTMLAudioElement, signal: AbortSignal): Promise<void> 
       element.removeEventListener('canplay', ready);
       element.removeEventListener('error', failed);
       signal.removeEventListener('abort', aborted);
-      if (error === undefined) resolve();
-      else reject(error);
+      if (error === undefined) {
+        resolve();
+      } else {
+        reject(error);
+      }
     }
     element.addEventListener('canplay', ready);
     element.addEventListener('error', failed);
@@ -161,6 +164,7 @@ export function useStreamingAudioPlayer(
   const stemsRef = useRef<Stems | null>(null);
   const subscribersRef = useRef<Set<TimeSubscriber>>(new Set());
   const playingRef = useRef(false);
+  const playAttempt = useRef(0);
 
   const [duration, setDuration] = useState(0);
   const [isReady, setIsReady] = useState(false);
@@ -170,6 +174,16 @@ export function useStreamingAudioPlayer(
   const [guideVolume, setGuideVolumeState] = useState(initialGuideVolume);
   const [guideAvailable, setGuideAvailable] = useState(true);
   const [scoring, setScoring] = useState<AudioBuffer | null>(null);
+  const [source, setSource] = useState({ fileHash, enabled });
+  if (fileHash !== source.fileHash || enabled !== source.enabled) {
+    setSource({ fileHash, enabled });
+    setDuration(0);
+    setScoring(null);
+    setIsReady(false);
+    setIsPlaying(false);
+    setIsFinished(false);
+    setError(null);
+  }
 
   const getCurrentTime = useCallback(() => stemsRef.current?.instrumental.currentTime ?? 0, []);
   const getScoringBuffer = useCallback(() => scoring, [scoring]);
@@ -198,9 +212,6 @@ export function useStreamingAudioPlayer(
     }
     let cancelled = false;
     const controller = new AbortController();
-    setScoring(null);
-    setIsReady(false);
-    setError(null);
     const isCancelled = () => cancelled;
     let frame = 0;
     let lastNotify = 0;
@@ -209,6 +220,7 @@ export function useStreamingAudioPlayer(
     flight('song-load', { hash: fileHash, streaming: true });
 
     const onEnded = () => {
+      stemsRef.current?.vocals?.pause();
       playingRef.current = false;
       setIsFinished(true);
       setIsPlaying(false);
@@ -242,8 +254,9 @@ export function useStreamingAudioPlayer(
           return undefined;
         })
         .catch((cause: unknown) => {
-          if (!isCancelled())
+          if (!isCancelled()) {
             flight('scoring-error', { hash: fileHash, message: errorText(cause) });
+          }
         });
     };
 
@@ -299,11 +312,18 @@ export function useStreamingAudioPlayer(
       return;
     }
     playingRef.current = true;
+    const attempt = ++playAttempt.current;
     setIsPlaying(true);
     flight(event, { timeSec: Math.round(stems.instrumental.currentTime) });
     const elements = [stems.instrumental, stems.vocals].filter((element) => element !== null);
     void stems.context.resume().catch(() => undefined);
     Promise.all(elements.map((element) => element.play())).catch((cause: unknown) => {
+      if (stemsRef.current !== stems || !playingRef.current || attempt !== playAttempt.current) {
+        return;
+      }
+      for (const element of elements) {
+        element.pause();
+      }
       flight('song-play-error', { message: errorText(cause) });
       playingRef.current = false;
       setIsPlaying(false);
